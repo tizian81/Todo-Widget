@@ -319,6 +319,44 @@ test('Aufräumen berücksichtigt auch „Schule erledigt“', () => {
   assert.deepStrictEqual(t.section('schule erledigt'), []);
 });
 
+// ---------- Direkt im Doc eingetragen ----------
+
+test('erster Aufruf merkt sich nur den Stand, verschiebt nichts', () => {
+  const t = setup(['# Offen', '- Mathe', '# Schule', '# Erledigt']);
+  assert.deepStrictEqual(t.call({ action: 'list' }).open, ['Mathe']);
+});
+
+test('neu im Doc unter „Offen“ eingetragene Schulaufgabe wandert nach „Schule“', () => {
+  const t = setup(['# Offen', '- Milch', '# Schule', '# Erledigt']);
+  t.call({ action: 'list' });
+  // Nutzer schreibt direkt ins Doc
+  t.doc.body.insertListItem(2, 'Vokabeln Englisch');
+  t.doc.body.insertListItem(3, 'Zimmer aufräumen');
+  const r = t.call({ action: 'list' });
+  assert.deepStrictEqual(r.open, ['Milch', 'Zimmer aufräumen']);
+  assert.deepStrictEqual(r.school, ['Vokabeln Englisch']);
+});
+
+test('von Hand nach „Offen“ verschobene Schulaufgabe bleibt dort', () => {
+  const t = setup(['# Offen', '# Schule', '- Mathe', '# Erledigt']);
+  t.call({ action: 'list' });
+  // Nutzer verschiebt „Mathe“ im Doc nach „Offen“
+  const el = t.doc.body.children[2];
+  el.removeFromParent();
+  t.doc.body.insertListItem(1, el);
+  const r = t.call({ action: 'list' });
+  assert.deepStrictEqual(r.open, ['Mathe']);
+  assert.deepStrictEqual(r.school, []);
+});
+
+test('App-Entscheidung „offen“ wird nicht vom Einsortieren überstimmt', () => {
+  const t = setup(['# Offen', '# Schule', '# Erledigt']);
+  t.call({ action: 'list' });
+  const r = t.call({ action: 'add', text: 'Mathe', s: 'offen' });
+  assert.deepStrictEqual(r.open, ['Mathe']);
+  assert.deepStrictEqual(t.call({ action: 'list' }).open, ['Mathe']);
+});
+
 test('GET funktioniert weiterhin (Browser-Test)', () => {
   const t = setup(['# Offen', '- A']);
   assert.deepStrictEqual(t.ctx.doGet({ parameter: { key: 'geheim', action: 'list' } }).open, ['A']);

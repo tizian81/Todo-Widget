@@ -62,7 +62,8 @@ Neue Aufgaben landen automatisch unter „Schule“, wenn ein Wort mit einem Sti
 - Beim Bearbeiten wird neu einsortiert: Kommt ein Stichwort dazu oder fällt weg, wandert die Aufgabe in den anderen Abschnitt.
 - Eigene Liste: Skripteigenschaft `SCHULE_WOERTER`, z. B. `mathe, deutsch, bio, -bioladen, hausaufgabe` – ein `-` davor ist eine Ausnahme. Die App übernimmt die Liste automatisch beim nächsten Aktualisieren.
 - Bestehende Aufgaben einmalig einsortieren: im Script-Editor die Funktion `schuleEinsortieren` auswählen → **Ausführen**.
-- Im Doc kannst du Aufgaben jederzeit auch von Hand zwischen „Offen“ und „Schule“ verschieben; das wird respektiert.
+- Direkt im Doc unter „Offen“ eingetragene Aufgaben mit Stichwort verschiebt das Script beim nächsten Abruf (↻ bzw. automatisch) ebenfalls nach „Schule“.
+- Im Doc kannst du Aufgaben jederzeit auch von Hand zwischen „Offen“ und „Schule“ verschieben; das wird respektiert (bekannte Aufgaben werden nicht erneut einsortiert).
 
 ## Hinweise
 

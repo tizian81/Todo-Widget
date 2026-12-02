@@ -51,6 +51,7 @@ const TITLES = { 'offen': 'Offen', 'schule': 'Schule', 'erledigt': 'Erledigt', '
 
 const DONE_PREFIX = 'erledigt_';        // Named Ranges: erledigt_<Zeitstempel>
 const CLEANUP_KEY = 'letztes_aufraeumen';
+const KNOWN_KEY = 'bekannte_aufgaben';   // Kurz-Kennungen bereits gesehener Aufgaben
 
 function doGet(e) { return handle_(e); }
 function doPost(e) { return handle_(e); }
@@ -125,6 +126,9 @@ function handle_(e) {
       if (opKey && action !== 'list') cache.put(opKey, '1', 21600); // 6 Stunden merken
     }
 
+    // Direkt im Doc unter „Offen“ eingetragene Schulaufgaben nach „Schule“ verschieben
+    try { autoSort_(body, words, [text, (p['new'] || '').trim()]); } catch (err) { console.warn(err); }
+
     // Höchstens einmal am Tag alte erledigte Einträge löschen
     try { cleanupIfDue_(doc); } catch (err) { console.warn(err); }
 
@@ -184,6 +188,46 @@ function schoolWords_() {
   const list = custom ? custom.split(',') : DEFAULT_SCHOOL_WORDS;
   return list.map(function (w) { return w.trim().toLowerCase(); })
     .filter(function (w) { return w.length > 0; });
+}
+
+/** Kurze Kennung eines Aufgabentexts (spart Platz in den Skripteigenschaften). */
+function hash_(text) {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+/**
+ * Sortiert Aufgaben, die direkt im Doc unter „Offen“ neu eingetragen wurden, per
+ * Stichwort nach „Schule“. Bereits bekannte Aufgaben (auch von Hand verschobene)
+ * bleiben, wo sie sind. [touched] = Texte, über die die App in diesem Aufruf
+ * selbst entschieden hat. Beim allerersten Lauf wird nur der Stand gemerkt.
+ */
+function autoSort_(body, words, touched) {
+  const props = PropertiesService.getScriptProperties();
+  const raw = props.getProperty(KNOWN_KEY);
+  const known = {};
+  (raw ? raw.split(',') : []).forEach(function (k) { if (k) known[k] = true; });
+  touched.forEach(function (t) { if (t) known[hash_(t)] = true; });
+
+  if (raw !== null) {
+    itemsUnder_(body, OPEN)
+      .filter(function (x) {
+        const t = x.el.getText().trim();
+        return t && !known[hash_(t)] && classify_(t, words) === SCHOOL;
+      })
+      .map(function (x) { return x.el; })
+      .forEach(function (el) {
+        addTo_(body, SCHOOL, el.getText().trim(), el);
+        removeItem_(body, el);
+      });
+  }
+
+  // Aktuellen Stand merken
+  const now = {};
+  listSection_(body, OPEN).concat(listSection_(body, SCHOOL))
+    .forEach(function (t) { now[hash_(t)] = true; });
+  props.setProperty(KNOWN_KEY, Object.keys(now).join(','));
 }
 
 /** „schule“, wenn ein Wort der Aufgabe mit einem Stichwort beginnt (und keine Ausnahme ist). */
