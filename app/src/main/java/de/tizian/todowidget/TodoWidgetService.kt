@@ -10,23 +10,25 @@ class TodoWidgetService : RemoteViewsService() {
         Factory(applicationContext)
 
     private class Factory(private val ctx: Context) : RemoteViewsFactory {
-        private var items: List<String> = emptyList()
+        private var rows: List<TaskLogic.Row> = emptyList()
         private var editMode = false
 
         override fun onCreate() {}
         override fun onDataSetChanged() {
-            items = Prefs.tasks(ctx)
+            rows = TaskLogic.rows(Prefs.tasks(ctx))
             editMode = Prefs.editMode(ctx)
         }
         override fun onDestroy() {}
-        override fun getCount(): Int = items.size
+        override fun getCount(): Int = rows.size
 
         override fun getViewAt(position: Int): RemoteViews {
+            val row = rows.getOrNull(position)
+            if (row !is TaskLogic.Row.Task) {
+                // Zwischenüberschrift „Schule“ (nicht antippbar)
+                return RemoteViews(ctx.packageName, R.layout.widget_header)
+            }
             val views = RemoteViews(ctx.packageName, R.layout.widget_item)
-            val text = items.getOrNull(position) ?: return views
-            // Welches Vorkommen bei gleichlautenden Aufgaben (0 = erstes)
-            val n = TaskLogic.occurrence(items, position)
-            views.setTextViewText(R.id.text, text)
+            views.setTextViewText(R.id.text, row.text)
             views.setImageViewResource(
                 R.id.check,
                 if (editMode) R.drawable.ic_edit_active else R.drawable.ic_checkbox
@@ -34,14 +36,15 @@ class TodoWidgetService : RemoteViewsService() {
             views.setOnClickFillInIntent(
                 R.id.item_root,
                 Intent()
-                    .putExtra(TodoWidgetProvider.EXTRA_TEXT, text)
-                    .putExtra(TodoWidgetProvider.EXTRA_INDEX, n)
+                    .putExtra(TodoWidgetProvider.EXTRA_TEXT, row.text)
+                    .putExtra(TodoWidgetProvider.EXTRA_INDEX, row.n)
+                    .putExtra(TodoWidgetProvider.EXTRA_SECTION, row.section)
             )
             return views
         }
 
         override fun getLoadingView(): RemoteViews? = null
-        override fun getViewTypeCount(): Int = 1
+        override fun getViewTypeCount(): Int = 2
         override fun getItemId(position: Int): Long = position.toLong()
         override fun hasStableIds(): Boolean = false
     }

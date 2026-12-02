@@ -8,63 +8,148 @@ import org.junit.Test
 
 class TaskLogicTest {
 
-    private fun op(action: String, text: String, n: Int = 0, newText: String = "") =
-        Prefs.Op(action, text, n, newText)
+    private val S = TaskLogic.SCHOOL
+    private val O = TaskLogic.OPEN
+
+    private fun op(action: String, text: String, n: Int = 0, newText: String = "", section: String = O) =
+        Prefs.Op(action, text, n, newText, section = section)
+
+    private fun open(vararg t: String) = TaskLists(open = t.toList())
+    private fun apply(l: TaskLists, o: Prefs.Op) = TaskLogic.apply(l, o)
+
+    // ---------- Grundfunktionen ----------
 
     @Test fun addAppendsAtEnd() {
-        assertEquals(listOf("A", "B"), TaskLogic.apply(listOf("A"), op("add", "B")))
+        assertEquals(open("A", "B"), apply(open("A"), op("add", "B")))
     }
 
     @Test fun addAllowsDuplicates() {
-        assertEquals(listOf("A", "A"), TaskLogic.apply(listOf("A"), op("add", "A")))
+        assertEquals(open("A", "A"), apply(open("A"), op("add", "A")))
+    }
+
+    @Test fun addToSchool() {
+        assertEquals(TaskLists(listOf("A"), listOf("Mathe")), apply(open("A"), op("add", "Mathe", section = S)))
     }
 
     @Test fun completeRemovesOnlyTappedOccurrence() {
-        val list = listOf("Milch", "Brot", "Milch")
-        assertEquals(listOf("Milch", "Brot"), TaskLogic.apply(list, op("complete", "Milch", 1)))
-        assertEquals(listOf("Brot", "Milch"), TaskLogic.apply(list, op("complete", "Milch", 0)))
+        val l = open("Milch", "Brot", "Milch")
+        assertEquals(open("Milch", "Brot"), apply(l, op("complete", "Milch", 1)))
+        assertEquals(open("Brot", "Milch"), apply(l, op("complete", "Milch", 0)))
     }
 
     @Test fun completeWithTooHighIndexFallsBackToFirst() {
-        assertEquals(listOf("B"), TaskLogic.apply(listOf("A", "B"), op("complete", "A", 5)))
+        assertEquals(open("B"), apply(open("A", "B"), op("complete", "A", 5)))
     }
 
     @Test fun completeUnknownTaskChangesNothing() {
-        assertEquals(listOf("A"), TaskLogic.apply(listOf("A"), op("complete", "X")))
+        assertEquals(open("A"), apply(open("A"), op("complete", "X")))
+    }
+
+    @Test fun completeOnlyInGivenSection() {
+        val l = TaskLists(listOf("Lernen"), listOf("Lernen"))
+        assertEquals(TaskLists(listOf("Lernen"), emptyList()), apply(l, op("complete", "Lernen", section = S)))
     }
 
     @Test fun uncompleteAddsEvenIfSameTextIsStillOpen() {
-        // Früher ging die Aufgabe hier verloren
-        assertEquals(listOf("Milch", "Milch"), TaskLogic.apply(listOf("Milch"), op("uncomplete", "Milch")))
+        assertEquals(open("Milch", "Milch"), apply(open("Milch"), op("uncomplete", "Milch")))
+    }
+
+    @Test fun uncompleteReturnsToSchool() {
+        assertEquals(TaskLists(emptyList(), listOf("Vokabeln")), apply(TaskLists(), op("uncomplete", "Vokabeln", section = S)))
     }
 
     @Test fun completeThenUndoRestoresTask() {
-        val start = listOf("A", "B")
-        val done = TaskLogic.apply(start, op("complete", "A"))
-        val undone = TaskLogic.apply(done, op("uncomplete", "A"))
-        assertEquals(setOf("A", "B"), undone.toSet())
+        val start = open("A", "B")
+        val undone = apply(apply(start, op("complete", "A")), op("uncomplete", "A"))
+        assertEquals(setOf("A", "B"), undone.open.toSet())
         assertEquals(2, undone.size)
     }
 
     @Test fun editReplacesTappedOccurrence() {
-        val list = listOf("Milch", "Brot", "Milch")
         assertEquals(
-            listOf("Milch", "Brot", "Hafermilch"),
-            TaskLogic.apply(list, op("edit", "Milch", 1, "Hafermilch"))
+            open("Milch", "Brot", "Hafermilch"),
+            apply(open("Milch", "Brot", "Milch"), op("edit", "Milch", 1, "Hafermilch"))
+        )
+    }
+
+    @Test fun editMovesToSchoolWhenKeywordAdded() {
+        assertEquals(
+            TaskLists(listOf("Brot"), listOf("Mathe lernen")),
+            apply(open("Lernen", "Brot"), op("edit", "Lernen", 0, "Mathe lernen"))
+        )
+    }
+
+    @Test fun editMovesBackWhenKeywordRemoved() {
+        assertEquals(
+            TaskLists(listOf("Einkaufen"), emptyList()),
+            apply(TaskLists(emptyList(), listOf("Mathe")), op("edit", "Mathe", 0, "Einkaufen", section = S))
         )
     }
 
     @Test fun unknownActionChangesNothing() {
-        assertEquals(listOf("A"), TaskLogic.apply(listOf("A"), op("foo", "A")))
+        assertEquals(open("A"), apply(open("A"), op("foo", "A")))
     }
 
-    @Test fun occurrenceCountsEarlierDuplicates() {
-        val list = listOf("A", "B", "A", "A")
-        assertEquals(0, TaskLogic.occurrence(list, 0))
-        assertEquals(0, TaskLogic.occurrence(list, 1))
-        assertEquals(1, TaskLogic.occurrence(list, 2))
-        assertEquals(2, TaskLogic.occurrence(list, 3))
+    // ---------- Schule erkennen ----------
+
+    @Test fun classifySchoolWords() {
+        listOf("Mathe Hausaufgaben", "Deutsch lernen", "Vokabeln Englisch", "Klausur Bio vorbereiten",
+            "Mathehausaufgaben S. 42", "Referat Geschichte", "hausi machen", "Lernzettel Physik",
+            "Französisch-Test").forEach {
+            assertEquals(it, S, TaskLogic.classify(it))
+        }
     }
+
+    @Test fun classifyOtherTasks() {
+        listOf("Milch kaufen", "Deutschlandticket kaufen", "Zimmer aufräumen", "Oma anrufen",
+            "Fahrrad reparieren", "Schulter dehnen").forEach {
+            assertEquals(it, O, TaskLogic.classify(it))
+        }
+    }
+
+    @Test fun classifyIgnoresCaseAndUmlauts() {
+        assertEquals(S, TaskLogic.classify("FRANZÖSISCH vokabeln"))
+    }
+
+    @Test fun classifyWithCustomWords() {
+        assertEquals(S, TaskLogic.classify("Bio lernen", listOf("bio")))
+        assertEquals(O, TaskLogic.classify("Bioladen", listOf("bio", "-bioladen")))
+        assertEquals(O, TaskLogic.classify("Mathe", listOf("bio")))
+    }
+
+    @Test fun validSectionDefaultsToOpen() {
+        assertEquals(O, TaskLogic.validSection(null))
+        assertEquals(O, TaskLogic.validSection("quatsch"))
+        assertEquals(S, TaskLogic.validSection("schule"))
+    }
+
+    // ---------- Widget-Zeilen ----------
+
+    @Test fun rowsWithoutSchoolHaveNoHeader() {
+        assertEquals(
+            listOf(TaskLogic.Row.Task("A", O, 0)),
+            TaskLogic.rows(open("A"))
+        )
+    }
+
+    @Test fun rowsPutSchoolUnderHeader() {
+        val rows = TaskLogic.rows(TaskLists(listOf("A", "A"), listOf("Mathe")))
+        assertEquals(
+            listOf(
+                TaskLogic.Row.Task("A", O, 0),
+                TaskLogic.Row.Task("A", O, 1),
+                TaskLogic.Row.SchoolHeader,
+                TaskLogic.Row.Task("Mathe", S, 0)
+            ),
+            rows
+        )
+    }
+
+    @Test fun rowsEmptyWhenNothingOpen() {
+        assertTrue(TaskLogic.rows(TaskLists()).isEmpty())
+    }
+
+    // ---------- Hilfsfunktionen ----------
 
     @Test fun occurrenceAndNthIndexAreInverse() {
         val list = listOf("A", "B", "A", "C", "A")

@@ -29,6 +29,7 @@ class AddTaskActivity : Activity() {
         val editing = intent?.getBooleanExtra(EXTRA_EDIT, false) == true
         val original = intent?.getStringExtra(TodoWidgetProvider.EXTRA_TEXT) ?: ""
         val index = intent?.getIntExtra(TodoWidgetProvider.EXTRA_INDEX, 0) ?: 0
+        val section = TaskLogic.validSection(intent?.getStringExtra(TodoWidgetProvider.EXTRA_SECTION))
         if (editing) {
             // Bearbeiten-Modus gilt nur für einen Eintrag
             Prefs.setEditMode(this, false)
@@ -66,7 +67,7 @@ class AddTaskActivity : Activity() {
             }
 
             // Doppelte Aufgabe? Erst warnen, beim zweiten Tippen trotzdem eintragen
-            val duplicate = TaskLogic.isDuplicate(Prefs.tasks(this), text, if (editing) original else null)
+            val duplicate = TaskLogic.isDuplicate(Prefs.tasks(this).all, text, if (editing) original else null)
             if (duplicate && confirmedDuplicate != text) {
                 confirmedDuplicate = text
                 error.text = getString(R.string.duplicate_warning)
@@ -75,7 +76,12 @@ class AddTaskActivity : Activity() {
             }
 
             // Sofort lokal übernehmen; gesendet wird im Hintergrund (auch offline)
-            val op = if (editing) Prefs.Op("edit", original, index, text) else Prefs.Op("add", text)
+            // Abschnitt: beim Hinzufügen per Stichwort („Schule“ oder „Offen“)
+            val op = if (editing) {
+                Prefs.Op("edit", original, index, text, section = section)
+            } else {
+                Prefs.Op("add", text, section = TaskLogic.classify(text, Prefs.schoolWords(this)))
+            }
             Sync.enqueue(this, op)
             TodoWidgetProvider.updateAll(this)
             sendBroadcast(

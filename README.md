@@ -11,6 +11,7 @@ Android-Widget für deine Google-Docs-To-Do-Liste: anzeigen, abhaken (verschiebt
    - `SECRET` = eigener langer Zufallsschlüssel (mind. 30 Zeichen, nur Buchstaben und Zahlen, z. B. aus einem Passwortmanager)
    - `DOC_ID` = ID deines To-Do-Docs (aus `docs.google.com/document/d/<ID>/edit`)
    - optional `ERLEDIGT_TAGE` = nach wie vielen Tagen Erledigtes gelöscht wird (Standard 30, `0` = nie)
+   - optional `SCHULE_WOERTER` = eigene Stichwörter für „Schule“, durch Komma getrennt (ersetzt die Standardliste, siehe unten)
 
    → **Skripteigenschaften speichern**.
 4. **Bereitstellen → Neue Bereitstellung** → Zahnrad → **Web-App**
@@ -42,7 +43,8 @@ Ist das Script älter als die App, zeigt das Widget „⚠ Apps Script aktualisi
 
 ## Bedienung
 
-- Aufgabe antippen → abgehakt (wandert im Doc nach „Erledigt“)
+- Aufgabe antippen → abgehakt (wandert im Doc nach „Erledigt“ bzw. „Schule erledigt“)
+- Schulaufgaben stehen im Widget unter der Zwischenüberschrift **Schule** (im Doc: Abschnitt „Schule“). Erkannt wird per Stichwort, siehe unten.
 - **+** → neue Aufgabe
 - **Teilen** aus einer anderen App → „Zur To-Do-Liste“ → Text prüfen → Hinzufügen
 - Ohne Netz: Abhaken/Hinzufügen funktioniert trotzdem, oben steht „N ausstehend“; wird automatisch nachgeholt, sobald wieder Netz da ist
@@ -53,10 +55,19 @@ Ist das Script älter als die App, zeigt das Widget „⚠ Apps Script aktualisi
 - „To-Do“-Titel antippen → Einstellungen
 - Oben rechts steht die Uhrzeit der letzten Aktualisierung oder ein ⚠ mit Fehler.
 
+## Schule
+
+Neue Aufgaben landen automatisch unter „Schule“, wenn ein Wort mit einem Stichwort beginnt, z. B. *Mathe*, *Deutsch*, *Englisch*, *Hausaufgabe*, *hausi*, *Vokabel*, *Klausur*, *Klassenarbeit*, *Referat*, *Lernzettel* oder Fächer wie *Physik*, *Chemie*, *Biologie*, *Geschichte*. Zusammengesetzte Wörter zählen mit („Mathehausaufgaben“). Ausnahme: *Deutschland…*.
+
+- Beim Bearbeiten wird neu einsortiert: Kommt ein Stichwort dazu oder fällt weg, wandert die Aufgabe in den anderen Abschnitt.
+- Eigene Liste: Skripteigenschaft `SCHULE_WOERTER`, z. B. `mathe, deutsch, bio, -bioladen, hausaufgabe` – ein `-` davor ist eine Ausnahme. Die App übernimmt die Liste automatisch beim nächsten Aktualisieren.
+- Bestehende Aufgaben einmalig einsortieren: im Script-Editor die Funktion `schuleEinsortieren` auswählen → **Ausführen**.
+- Im Doc kannst du Aufgaben jederzeit auch von Hand zwischen „Offen“ und „Schule“ verschieben; das wird respektiert.
+
 ## Hinweise
 
 - Erledigte Aufgaben werden im Doc durchgestrichen. Bestehende Einträge einmalig per Funktion `erledigteDurchstreichen` im Script-Editor durchstreichen.
-- Das Doc muss die Überschriften „Offen“ und „Erledigt“ behalten, Aufgaben sind Aufzählungspunkte darunter.
+- Das Doc nutzt die Überschriften „Offen“, „Schule“, „Erledigt“ und „Schule erledigt“ (fehlende werden automatisch angelegt), Aufgaben sind Aufzählungspunkte darunter.
 - Wer URL **und** Schlüssel kennt, kann die Liste lesen und ändern. Schlüssel also nicht weitergeben. Neuer Schlüssel: Skripteigenschaft `SECRET` ändern, in der App neu eintragen. Die App sendet den Schlüssel per POST, nicht in der URL.
 - Erledigte Einträge werden nach `ERLEDIGT_TAGE` (Standard 30) automatisch gelöscht (höchstens einmal täglich geprüft). Wiederherstellen über Datei → Versionsverlauf im Doc.
 - Signaturschlüssel liegt in `app/signing.keystore`, damit Updates sich über die alte Version installieren lassen. Repo deshalb privat lassen.

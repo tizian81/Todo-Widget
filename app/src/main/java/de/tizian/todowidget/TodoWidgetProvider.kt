@@ -38,17 +38,18 @@ class TodoWidgetProvider : AppWidgetProvider() {
             ACTION_CHECK -> {
                 val text = intent.getStringExtra(EXTRA_TEXT) ?: return
                 val n = intent.getIntExtra(EXTRA_INDEX, 0)
+                val section = TaskLogic.validSection(intent.getStringExtra(EXTRA_SECTION))
                 // Sofort aus dem Widget entfernen, dann im Doc abhaken
-                Prefs.pushDone(ctx, text)
-                Sync.enqueue(ctx, Prefs.Op("complete", text, n))
+                Prefs.pushDone(ctx, Prefs.Done(text, section))
+                Sync.enqueue(ctx, Prefs.Op("complete", text, n, section = section))
                 updateAll(ctx)
                 runAsync(ctx) { Sync.run(ctx) }
             }
 
             ACTION_UNDO -> {
-                val text = Prefs.popDone(ctx) ?: return
-                // Sofort wieder anzeigen, dann im Doc zurück nach „Offen“
-                Sync.enqueue(ctx, Prefs.Op("uncomplete", text))
+                val done = Prefs.popDone(ctx) ?: return
+                // Sofort wieder anzeigen, dann im Doc zurück in den alten Abschnitt
+                Sync.enqueue(ctx, Prefs.Op("uncomplete", done.text, section = done.section))
                 updateAll(ctx)
                 runAsync(ctx) { Sync.run(ctx) }
             }
@@ -82,6 +83,7 @@ class TodoWidgetProvider : AppWidgetProvider() {
         const val ACTION_EDIT_MODE = "de.tizian.todowidget.EDIT_MODE"
         const val EXTRA_TEXT = "text"
         const val EXTRA_INDEX = "index"
+        const val EXTRA_SECTION = "section"
 
         /** Wie [updateAll], aber ein Fehler beim Zeichnen beendet nie die App. */
         fun updateAllSafe(ctx: Context) {

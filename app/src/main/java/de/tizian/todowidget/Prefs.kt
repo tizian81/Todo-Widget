@@ -17,23 +17,32 @@ object Prefs {
     private const val PENDING = "pending_ops"
     private const val EDIT_MODE = "edit_mode"
     private const val CRASH = "last_crash"
+    private const val SCHOOL_WORDS = "school_words"
 
     /**
      * Eine Aktion für das Script.
      * @param n       welches Vorkommen bei gleichlautenden Aufgaben (0 = erstes)
      * @param newText neuer Text (nur bei „edit“)
      * @param id      eindeutige Kennung, damit das Script Wiederholungen erkennt
+     * @param section Abschnitt der Aufgabe: „offen“ oder „schule“
      */
     data class Op(
         val action: String,
         val text: String,
         val n: Int = 0,
         val newText: String = "",
-        val id: String = java.util.UUID.randomUUID().toString()
+        val id: String = java.util.UUID.randomUUID().toString(),
+        val section: String = TaskLogic.OPEN
     )
+
+    /** Zuletzt abgehakte Aufgabe mit ihrem Abschnitt (für „Rückgängig“). */
+    data class Done(val text: String, val section: String)
 
     private fun p(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    private fun strings(arr: JSONArray?): List<String> =
+        if (arr == null) emptyList() else (0 until arr.length()).map { arr.getString(it) }
 
     fun url(ctx: Context): String = p(ctx).getString(URL, "") ?: ""
     fun key(ctx: Context): String = p(ctx).getString(KEY, "") ?: ""
@@ -43,51 +52,77 @@ object Prefs {
         p(ctx).edit().putString(URL, url.trim()).putString(KEY, key.trim()).apply()
     }
 
-    fun tasks(ctx: Context): List<String> {
-        val raw = p(ctx).getString(TASKS, "[]") ?: "[]"
+    fun tasks(ctx: Context): TaskLists {
+        val raw = p(ctx).getString(TASKS, null) ?: return TaskLists()
         return try {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).map { arr.getString(it) }
+            val o = JSONObject(raw)
+            TaskLists(strings(o.optJSONArray("o")), strings(o.optJSONArray("s")))
         } catch (e: Exception) {
-            emptyList()
+            // Altes Format (vor „Schule“): nur eine Liste
+            try { TaskLists(strings(JSONArray(raw))) } catch (e2: Exception) { TaskLists() }
         }
     }
 
+    private fun encode(t: TaskLists): String =
+        JSONObject().put("o", JSONArray(t.open)).put("s", JSONArray(t.school)).toString()
+
     /** Speichert eine frisch vom Server geladene Liste. */
-    fun saveTasks(ctx: Context, tasks: List<String>) {
+    fun saveTasks(ctx: Context, tasks: TaskLists) {
         p(ctx).edit()
-            .putString(TASKS, JSONArray(tasks).toString())
+            .putString(TASKS, encode(tasks))
             .putLong(UPDATED, System.currentTimeMillis())
             .remove(ERROR)
             .commit()
     }
 
     /** Lokale Änderung (z. B. sofort abgehakt), ohne Zeitstempel zu ändern. */
-    fun setTasksLocal(ctx: Context, tasks: List<String>) {
-        p(ctx).edit().putString(TASKS, JSONArray(tasks).toString()).commit()
+    fun setTasksLocal(ctx: Context, tasks: TaskLists) {
+        p(ctx).edit().putString(TASKS, encode(tasks)).commit()
+    }
+
+    /** Stichwörter für „Schule“ (vom Script übernommen, sonst Standardliste). */
+    fun schoolWords(ctx: Context): List<String> {
+        val raw = p(ctx).getString(SCHOOL_WORDS, null) ?: return TaskLogic.DEFAULT_SCHOOL_WORDS
+        return try {
+            strings(JSONArray(raw)).ifEmpty { TaskLogic.DEFAULT_SCHOOL_WORDS }
+        } catch (e: Exception) {
+            TaskLogic.DEFAULT_SCHOOL_WORDS
+        }
+    }
+
+    fun saveSchoolWords(ctx: Context, words: List<String>) {
+        if (words.isEmpty()) return
+        p(ctx).edit().putString(SCHOOL_WORDS, JSONArray(words).toString()).commit()
     }
 
     /** Zuletzt abgehakte Aufgaben (neueste am Ende) für „Rückgängig“. */
-    fun recentlyDone(ctx: Context): List<String> {
+    fun recentlyDone(ctx: Context): List<Done> {
         val raw = p(ctx).getString(DONE, "[]") ?: "[]"
         return try {
             val arr = JSONArray(raw)
-            (0 until arr.length()).map { arr.getString(it) }
+            (0 until arr.length()).map {
+                val o = arr.optJSONObject(it)
+                if (o != null) Done(o.getString("t"), TaskLogic.validSection(o.optString("s")))
+                else Done(arr.getString(it), TaskLogic.OPEN)   // altes Format
+            }
         } catch (e: Exception) {
             emptyList()
         }
     }
 
-    fun pushDone(ctx: Context, text: String) {
-        val list = (recentlyDone(ctx) + text).takeLast(DONE_MAX)
-        p(ctx).edit().putString(DONE, JSONArray(list).toString()).commit()
+    private fun saveDone(ctx: Context, list: List<Done>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("t", it.text).put("s", it.section)) }
+        p(ctx).edit().putString(DONE, arr.toString()).commit()
     }
 
+    fun pushDone(ctx: Context, done: Done) = saveDone(ctx, (recentlyDone(ctx) + done).takeLast(DONE_MAX))
+
     /** Nimmt die zuletzt abgehakte Aufgabe vom Stapel (null, wenn leer). */
-    fun popDone(ctx: Context): String? {
+    fun popDone(ctx: Context): Done? {
         val list = recentlyDone(ctx)
         if (list.isEmpty()) return null
-        p(ctx).edit().putString(DONE, JSONArray(list.dropLast(1)).toString()).commit()
+        saveDone(ctx, list.dropLast(1))
         return list.last()
     }
 
@@ -99,7 +134,10 @@ object Prefs {
             val arr = JSONArray(raw)
             (0 until arr.length()).map {
                 val o = arr.getJSONObject(it)
-                Op(o.getString("a"), o.getString("t"), o.optInt("n", 0), o.optString("x", ""), o.optString("i", ""))
+                Op(
+                    o.getString("a"), o.getString("t"), o.optInt("n", 0), o.optString("x", ""),
+                    o.optString("i", ""), TaskLogic.validSection(o.optString("s"))
+                )
             }
         } catch (e: Exception) {
             emptyList()
@@ -109,7 +147,10 @@ object Prefs {
     private fun savePending(ctx: Context, ops: List<Op>) {
         val arr = JSONArray()
         ops.forEach {
-            arr.put(JSONObject().put("a", it.action).put("t", it.text).put("n", it.n).put("x", it.newText).put("i", it.id))
+            arr.put(
+                JSONObject().put("a", it.action).put("t", it.text).put("n", it.n)
+                    .put("x", it.newText).put("i", it.id).put("s", it.section)
+            )
         }
         p(ctx).edit().putString(PENDING, arr.toString()).commit()
     }

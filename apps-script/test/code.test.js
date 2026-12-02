@@ -45,6 +45,7 @@ class Body {
   }
   _insert(i, el) { el.parent = this; this.children.splice(i, 0, el); return el; }
   appendParagraph(t) { return this._insert(this.children.length, new El(ElementType.PARAGRAPH, t)); }
+  insertParagraph(i, t) { return this._insert(i, new El(ElementType.PARAGRAPH, t)); }
   insertListItem(i, x) {
     return this._insert(i, typeof x === 'string' ? new El(ElementType.LIST_ITEM, x) : x);
   }
@@ -117,7 +118,7 @@ test('falscher Schlüssel', () => {
   const t = setup(['# Offen', '- A', '# Erledigt']);
   const r = t.call({ key: 'falsch', action: 'list' });
   assert.strictEqual(r.error, 'unauthorized');
-  assert.strictEqual(r.version, 2);
+  assert.strictEqual(r.version, 3);
 });
 
 test('Platzhalter-Schlüssel wird abgelehnt', () => {
@@ -129,7 +130,7 @@ test('list liefert offene Aufgaben und Version', () => {
   const t = setup(['# Offen', '- A', '- B', '# Erledigt', '- C']);
   const r = t.call({ action: 'list' });
   assert.deepStrictEqual(r.open, ['A', 'B']);
-  assert.strictEqual(r.version, 2);
+  assert.strictEqual(r.version, 3);
   assert.strictEqual(r.ok, true);
 });
 
@@ -225,6 +226,97 @@ test('Aufräumen läuft automatisch höchstens einmal täglich', () => {
   t.doc.ranges = [];
   t.call({ action: 'list' });
   assert.strictEqual(t.doc.ranges.length, 0, 'zweiter Aufruf am selben Tag tut nichts');
+});
+
+// ---------- Schule ----------
+
+test('list liefert Schule getrennt und die Stichwörter', () => {
+  const t = setup(['# Offen', '- A', '# Schule', '- Mathe', '# Erledigt', '# Schule erledigt', '- Alt']);
+  const r = t.call({ action: 'list' });
+  assert.deepStrictEqual(r.open, ['A']);
+  assert.deepStrictEqual(r.school, ['Mathe']);
+  assert.ok(r.schoolWords.indexOf('mathe') >= 0);
+});
+
+test('add ohne s sortiert per Stichwort ein und legt „Schule“ hinter „Offen“ an', () => {
+  const t = setup(['# Offen', '- A', '# Erledigt', '- X']);
+  const r = t.call({ action: 'add', text: 'Mathehausaufgaben S. 12' });
+  assert.deepStrictEqual(r.open, ['A']);
+  assert.deepStrictEqual(r.school, ['Mathehausaufgaben S. 12']);
+  const headings = t.doc.body.children.filter(c => c.type === 'PARAGRAPH').map(c => c.text);
+  assert.deepStrictEqual(headings, ['Offen', 'Schule', 'Erledigt']);
+});
+
+test('add mit s übernimmt den Abschnitt der App', () => {
+  const t = setup(['# Offen', '# Schule', '# Erledigt']);
+  assert.deepStrictEqual(t.call({ action: 'add', text: 'Milch', s: 'schule' }).school, ['Milch']);
+  assert.deepStrictEqual(t.call({ action: 'add', text: 'Mathe', s: 'offen' }).open, ['Mathe']);
+});
+
+test('Stichwort-Erkennung inkl. Ausnahmen', () => {
+  const t = setup(['# Offen', '# Schule', '# Erledigt']);
+  ['Deutschlandticket kaufen', 'Schulter dehnen', 'Milch kaufen'].forEach(x => t.call({ action: 'add', text: x }));
+  ['Deutsch lernen', 'Vokabeln Englisch', 'FRANZÖSISCH-Test', 'hausi'].forEach(x => t.call({ action: 'add', text: x }));
+  assert.deepStrictEqual(t.section('offen'), ['Deutschlandticket kaufen', 'Schulter dehnen', 'Milch kaufen']);
+  assert.deepStrictEqual(t.section('schule'), ['Deutsch lernen', 'Vokabeln Englisch', 'FRANZÖSISCH-Test', 'hausi']);
+});
+
+test('SCHULE_WOERTER ersetzt die Standardliste', () => {
+  const t = setup(['# Offen', '# Schule', '# Erledigt'], { SCHULE_WOERTER: 'bio, -bioladen' });
+  t.call({ action: 'add', text: 'Bio lernen' });
+  t.call({ action: 'add', text: 'Bioladen' });
+  t.call({ action: 'add', text: 'Mathe' });
+  assert.deepStrictEqual(t.section('schule'), ['Bio lernen']);
+  assert.deepStrictEqual(t.section('offen'), ['Bioladen', 'Mathe']);
+});
+
+test('complete einer Schulaufgabe → „Schule erledigt“ (wird angelegt)', () => {
+  const t = setup(['# Offen', '- A', '# Schule', '- Mathe', '# Erledigt']);
+  const r = t.call({ action: 'complete', text: 'Mathe', s: 'schule' });
+  assert.deepStrictEqual(r.school, []);
+  assert.deepStrictEqual(t.section('schule erledigt'), ['Mathe ~']);
+  assert.deepStrictEqual(t.section('erledigt'), []);
+});
+
+test('complete trifft nur den angegebenen Abschnitt', () => {
+  const t = setup(['# Offen', '- Lernen', '# Schule', '- Lernen', '# Erledigt']);
+  t.call({ action: 'complete', text: 'Lernen', s: 'schule' });
+  assert.deepStrictEqual(t.section('offen'), ['Lernen']);
+  assert.deepStrictEqual(t.section('schule'), []);
+});
+
+test('uncomplete holt Schulaufgabe aus „Schule erledigt“ zurück', () => {
+  const t = setup(['# Offen', '# Schule', '- Mathe', '# Erledigt', '- Mathe', '# Schule erledigt']);
+  t.call({ action: 'complete', text: 'Mathe', s: 'schule' });
+  t.call({ action: 'uncomplete', text: 'Mathe', s: 'schule' });
+  assert.deepStrictEqual(t.section('schule'), ['Mathe']);
+  assert.deepStrictEqual(t.section('erledigt'), ['Mathe'], 'normales Erledigt bleibt unberührt');
+  assert.deepStrictEqual(t.section('schule erledigt'), []);
+});
+
+test('edit verschiebt zwischen Offen und Schule', () => {
+  const t = setup(['# Offen', '- Lernen', '# Schule', '- Mathe', '# Erledigt']);
+  let r = t.call({ action: 'edit', text: 'Lernen', new: 'Mathe lernen', s: 'offen' });
+  assert.deepStrictEqual(r.open, []);
+  assert.deepStrictEqual(r.school, ['Mathe', 'Mathe lernen']);
+  r = t.call({ action: 'edit', text: 'Mathe', new: 'Einkaufen', s: 'schule' });
+  assert.deepStrictEqual(r.open, ['Einkaufen']);
+  assert.deepStrictEqual(r.school, ['Mathe lernen']);
+});
+
+test('schuleEinsortieren verschiebt bestehende Schulaufgaben', () => {
+  const t = setup(['# Offen', '- Milch', '- Mathe Hausaufgaben', '- Vokabeln', '- Zimmer', '# Erledigt']);
+  t.ctx.schuleEinsortieren();
+  assert.deepStrictEqual(t.section('offen'), ['Milch', 'Zimmer']);
+  assert.deepStrictEqual(t.section('schule'), ['Mathe Hausaufgaben', 'Vokabeln']);
+});
+
+test('Aufräumen berücksichtigt auch „Schule erledigt“', () => {
+  const t = setup(['# Offen', '# Schule', '- Mathe', '# Erledigt', '# Schule erledigt']);
+  t.call({ action: 'complete', text: 'Mathe', s: 'schule' });
+  t.doc.ranges[0].name = 'erledigt_' + (Date.now() - 40 * 864e5);
+  t.ctx.erledigteAufraeumen();
+  assert.deepStrictEqual(t.section('schule erledigt'), []);
 });
 
 test('GET funktioniert weiterhin (Browser-Test)', () => {

@@ -24,13 +24,15 @@ class ApiException(message: String, val retry: Boolean = true) : Exception(messa
 object Api {
 
     /** Mindestversion des Apps Scripts, die diese App braucht (SCRIPT_VERSION in Code.gs). */
-    const val REQUIRED_SCRIPT_VERSION = 2
+    const val REQUIRED_SCRIPT_VERSION = 3
 
-    fun list(ctx: Context): List<String> = call(ctx, mapOf("action" to "list"))
+    fun list(ctx: Context): TaskLists = call(ctx, mapOf("action" to "list"))
 
     /** op.action = add | complete | uncomplete | edit */
-    fun send(ctx: Context, op: Prefs.Op): List<String> {
-        val params = mutableMapOf("action" to op.action, "text" to op.text, "n" to op.n.toString())
+    fun send(ctx: Context, op: Prefs.Op): TaskLists {
+        val params = mutableMapOf(
+            "action" to op.action, "text" to op.text, "n" to op.n.toString(), "s" to op.section
+        )
         if (op.action == "edit") params["new"] = op.newText
         if (op.id.isNotEmpty()) params["id"] = op.id
         return call(ctx, params)
@@ -38,7 +40,7 @@ object Api {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    private fun call(ctx: Context, params: Map<String, String>): List<String> {
+    private fun call(ctx: Context, params: Map<String, String>): TaskLists {
         val base = Prefs.url(ctx)
         val key = Prefs.key(ctx)
         if (base.isBlank() || key.isBlank()) throw ApiException("Nicht eingerichtet")
@@ -72,8 +74,13 @@ object Api {
             throw ApiException(json.optString("error", "Unbekannter Fehler"), retry = false)
         }
 
-        val arr = json.getJSONArray("open")
-        return (0 until arr.length()).map { arr.getString(it) }
+        fun strings(name: String): List<String> {
+            val arr = json.optJSONArray(name) ?: return emptyList()
+            return (0 until arr.length()).map { arr.getString(it) }
+        }
+        // Stichwörter für „Schule“ übernehmen, damit die App genauso einsortiert wie das Script
+        Prefs.saveSchoolWords(ctx, strings("schoolWords"))
+        return TaskLists(strings("open"), strings("school"))
     }
 
     /**

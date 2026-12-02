@@ -19,7 +19,7 @@ object Sync {
     /** Neue Aktion merken, lokal anwenden und Nachholen einplanen. */
     fun enqueue(ctx: Context, op: Prefs.Op) {
         Prefs.addPending(ctx, op)
-        Prefs.setTasksLocal(ctx, TaskLogic.apply(Prefs.tasks(ctx), op))
+        Prefs.setTasksLocal(ctx, TaskLogic.apply(Prefs.tasks(ctx), op, Prefs.schoolWords(ctx)))
         schedule(ctx)
     }
 
@@ -28,14 +28,14 @@ object Sync {
      * Wirft [ApiException], wenn etwas nicht geklappt hat.
      * @param onlyIfPending true = nichts tun, wenn die Warteschlange leer ist
      */
-    fun run(ctx: Context, onlyIfPending: Boolean = false): List<String> {
+    fun run(ctx: Context, onlyIfPending: Boolean = false): TaskLists {
         synchronized(lock) { return runLocked(ctx, onlyIfPending) }
     }
 
-    private fun runLocked(ctx: Context, onlyIfPending: Boolean): List<String> {
+    private fun runLocked(ctx: Context, onlyIfPending: Boolean): TaskLists {
         if (onlyIfPending && Prefs.pending(ctx).isEmpty()) return Prefs.tasks(ctx)
 
-        var latest: List<String>? = null
+        var latest: TaskLists? = null
         var dropped: ApiException? = null
         while (true) {
             val op = Prefs.pending(ctx).firstOrNull() ?: break
@@ -55,7 +55,8 @@ object Sync {
 
         val list = latest ?: Api.list(ctx)
         // Was inzwischen neu hinzukam, lokal oben drauf anwenden
-        val shown = Prefs.pending(ctx).fold(list) { acc, op -> TaskLogic.apply(acc, op) }
+        val words = Prefs.schoolWords(ctx)
+        val shown = Prefs.pending(ctx).fold(list) { acc, op -> TaskLogic.apply(acc, op, words) }
         Prefs.saveTasks(ctx, shown)
         dropped?.let { throw it }
         return shown

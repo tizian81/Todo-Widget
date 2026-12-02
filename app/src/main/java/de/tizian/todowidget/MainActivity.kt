@@ -36,7 +36,7 @@ class MainActivity : Activity() {
             thread {
                 val msg = try {
                     val tasks = Sync.run(this)
-                    "✓ Verbunden – ${tasks.size} offene Aufgabe(n)"
+                    "✓ Verbunden – ${tasks.size} offene Aufgabe(n), davon ${tasks.school.size} Schule"
                 } catch (e: Throwable) {
                     "✗ ${App.describe(e)}"
                 }
