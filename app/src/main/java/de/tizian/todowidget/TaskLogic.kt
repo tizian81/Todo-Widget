@@ -25,7 +25,7 @@ object TaskLogic {
      * Ein „-“ davor ist eine Ausnahme („-deutschland“ verhindert „Deutschlandticket“).
      */
     val DEFAULT_SCHOOL_WORDS = listOf(
-        "schule", "schulaufgabe", "schulbuch", "schulheft", "schulsachen", "schulranzen",
+        "schul", "-schulter", "-schuld", "sport", "wirtschaft", "prüfung",
         "hausaufgabe", "hausi", "mathe", "deutsch", "-deutschland", "englisch", "französisch",
         "latein", "spanisch", "physik", "chemie", "biologie", "geschichte", "erdkunde",
         "geografie", "geographie", "politik", "sowi", "religion", "ethik", "informatik",

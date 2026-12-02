@@ -255,10 +255,16 @@ test('add mit s übernimmt den Abschnitt der App', () => {
 
 test('Stichwort-Erkennung inkl. Ausnahmen', () => {
   const t = setup(['# Offen', '# Schule', '# Erledigt']);
-  ['Deutschlandticket kaufen', 'Schulter dehnen', 'Milch kaufen'].forEach(x => t.call({ action: 'add', text: x }));
+  ['Deutschlandticket kaufen', 'Schulter dehnen', 'Milch kaufen', 'Schulden bezahlen'].forEach(x => t.call({ action: 'add', text: x }));
   ['Deutsch lernen', 'Vokabeln Englisch', 'FRANZÖSISCH-Test', 'hausi'].forEach(x => t.call({ action: 'add', text: x }));
-  assert.deepStrictEqual(t.section('offen'), ['Deutschlandticket kaufen', 'Schulter dehnen', 'Milch kaufen']);
+  assert.deepStrictEqual(t.section('offen'), ['Deutschlandticket kaufen', 'Schulter dehnen', 'Milch kaufen', 'Schulden bezahlen']);
   assert.deepStrictEqual(t.section('schule'), ['Deutsch lernen', 'Vokabeln Englisch', 'FRANZÖSISCH-Test', 'hausi']);
+});
+
+test('Sport, Wirtschaft und Schul… sind Schule', () => {
+  const t = setup(['# Offen', '# Schule', '# Erledigt']);
+  ['Sport: Workout filmen', 'Wirtschaft: Karikatur', 'Schulfest', 'Prüfung vorbereiten']
+    .forEach(x => assert.strictEqual(t.call({ action: 'add', text: x }).school.slice(-1)[0], x));
 });
 
 test('SCHULE_WOERTER ersetzt die Standardliste', () => {

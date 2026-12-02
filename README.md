@@ -57,7 +57,7 @@ Ist das Script älter als die App, zeigt das Widget „⚠ Apps Script aktualisi
 
 ## Schule
 
-Neue Aufgaben landen automatisch unter „Schule“, wenn ein Wort mit einem Stichwort beginnt, z. B. *Mathe*, *Deutsch*, *Englisch*, *Hausaufgabe*, *hausi*, *Vokabel*, *Klausur*, *Klassenarbeit*, *Referat*, *Lernzettel* oder Fächer wie *Physik*, *Chemie*, *Biologie*, *Geschichte*. Zusammengesetzte Wörter zählen mit („Mathehausaufgaben“). Ausnahme: *Deutschland…*.
+Neue Aufgaben landen automatisch unter „Schule“, wenn ein Wort mit einem Stichwort beginnt, z. B. *Mathe*, *Deutsch*, *Englisch*, *Hausaufgabe*, *hausi*, *Vokabel*, *Klausur*, *Klassenarbeit*, *Referat*, *Lernzettel* oder Fächer wie *Erdkunde*, *Wirtschaft*, *Sport*, *Physik*, *Chemie*, *Biologie*, *Geschichte*, außerdem alles mit *Schul…* (Schule, Schulfest, …) und *Prüfung*. Zusammengesetzte Wörter zählen mit („Mathehausaufgaben“). Ausnahme: *Deutschland…*.
 
 - Beim Bearbeiten wird neu einsortiert: Kommt ein Stichwort dazu oder fällt weg, wandert die Aufgabe in den anderen Abschnitt.
 - Eigene Liste: Skripteigenschaft `SCHULE_WOERTER`, z. B. `mathe, deutsch, bio, -bioladen, hausaufgabe` – ein `-` davor ist eine Ausnahme. Die App übernimmt die Liste automatisch beim nächsten Aktualisieren.

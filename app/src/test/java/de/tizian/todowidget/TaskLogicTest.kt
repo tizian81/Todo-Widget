@@ -95,14 +95,15 @@ class TaskLogicTest {
     @Test fun classifySchoolWords() {
         listOf("Mathe Hausaufgaben", "Deutsch lernen", "Vokabeln Englisch", "Klausur Bio vorbereiten",
             "Mathehausaufgaben S. 42", "Referat Geschichte", "hausi machen", "Lernzettel Physik",
-            "Französisch-Test").forEach {
+            "Französisch-Test", "Sport: Workout filmen", "Wirtschaft: Karikatur analysieren",
+            "Schulfest vorbereiten", "Erdkunde: Gliederung schicken").forEach {
             assertEquals(it, S, TaskLogic.classify(it))
         }
     }
 
     @Test fun classifyOtherTasks() {
         listOf("Milch kaufen", "Deutschlandticket kaufen", "Zimmer aufräumen", "Oma anrufen",
-            "Fahrrad reparieren", "Schulter dehnen").forEach {
+            "Fahrrad reparieren", "Schulter dehnen", "Schulden bezahlen").forEach {
             assertEquals(it, O, TaskLogic.classify(it))
         }
     }

@@ -33,7 +33,7 @@ const DOC_ID = '1No8m9ctdhS9C7WdcpDr0YvYTwxTS6c49_5Ur6bvU2WM';
 
 // Standard-Stichwörter für „Schule“ (wie TaskLogic.DEFAULT_SCHOOL_WORDS in der App)
 const DEFAULT_SCHOOL_WORDS = [
-  'schule', 'schulaufgabe', 'schulbuch', 'schulheft', 'schulsachen', 'schulranzen',
+  'schul', '-schulter', '-schuld', 'sport', 'wirtschaft', 'prüfung',
   'hausaufgabe', 'hausi', 'mathe', 'deutsch', '-deutschland', 'englisch', 'französisch',
   'latein', 'spanisch', 'physik', 'chemie', 'biologie', 'geschichte', 'erdkunde',
   'geografie', 'geographie', 'politik', 'sowi', 'religion', 'ethik', 'informatik',
