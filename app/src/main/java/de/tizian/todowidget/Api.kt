@@ -24,7 +24,7 @@ class ApiException(message: String, val retry: Boolean = true) : Exception(messa
 object Api {
 
     /** Mindestversion des Apps Scripts, die diese App braucht (SCRIPT_VERSION in Code.gs). */
-    const val REQUIRED_SCRIPT_VERSION = 3
+    const val REQUIRED_SCRIPT_VERSION = 4
 
     fun list(ctx: Context): TaskLists = call(ctx, mapOf("action" to "list"))
 
@@ -78,9 +78,9 @@ object Api {
             val arr = json.optJSONArray(name) ?: return emptyList()
             return (0 until arr.length()).map { arr.getString(it) }
         }
-        // Stichwörter für „Schule“ übernehmen, damit die App genauso einsortiert wie das Script
-        Prefs.saveSchoolWords(ctx, strings("schoolWords"))
-        return TaskLists(strings("open"), strings("school"))
+        // Stichwörter übernehmen, damit die App genauso einsortiert wie das Script
+        Prefs.saveKeywords(ctx, strings("schoolWords"), strings("workWords"))
+        return TaskLists(strings("open"), strings("school"), strings("work"))
     }
 
     /**

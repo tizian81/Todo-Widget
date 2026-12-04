@@ -18,13 +18,14 @@ object Prefs {
     private const val EDIT_MODE = "edit_mode"
     private const val CRASH = "last_crash"
     private const val SCHOOL_WORDS = "school_words"
+    private const val WORK_WORDS = "work_words"
 
     /**
      * Eine Aktion für das Script.
      * @param n       welches Vorkommen bei gleichlautenden Aufgaben (0 = erstes)
      * @param newText neuer Text (nur bei „edit“)
      * @param id      eindeutige Kennung, damit das Script Wiederholungen erkennt
-     * @param section Abschnitt der Aufgabe: „offen“ oder „schule“
+     * @param section Abschnitt der Aufgabe: „offen“, „schule“ oder „arbeit“
      */
     data class Op(
         val action: String,
@@ -56,7 +57,7 @@ object Prefs {
         val raw = p(ctx).getString(TASKS, null) ?: return TaskLists()
         return try {
             val o = JSONObject(raw)
-            TaskLists(strings(o.optJSONArray("o")), strings(o.optJSONArray("s")))
+            TaskLists(strings(o.optJSONArray("o")), strings(o.optJSONArray("s")), strings(o.optJSONArray("w")))
         } catch (e: Exception) {
             // Altes Format (vor „Schule“): nur eine Liste
             try { TaskLists(strings(JSONArray(raw))) } catch (e2: Exception) { TaskLists() }
@@ -64,7 +65,8 @@ object Prefs {
     }
 
     private fun encode(t: TaskLists): String =
-        JSONObject().put("o", JSONArray(t.open)).put("s", JSONArray(t.school)).toString()
+        JSONObject().put("o", JSONArray(t.open)).put("s", JSONArray(t.school))
+            .put("w", JSONArray(t.work)).toString()
 
     /** Speichert eine frisch vom Server geladene Liste. */
     fun saveTasks(ctx: Context, tasks: TaskLists) {
@@ -80,19 +82,26 @@ object Prefs {
         p(ctx).edit().putString(TASKS, encode(tasks)).commit()
     }
 
-    /** Stichwörter für „Schule“ (vom Script übernommen, sonst Standardliste). */
-    fun schoolWords(ctx: Context): List<String> {
-        val raw = p(ctx).getString(SCHOOL_WORDS, null) ?: return TaskLogic.DEFAULT_SCHOOL_WORDS
+    /** Stichwörter für „Schule“ und „Arbeit“ (vom Script übernommen, sonst Standardlisten). */
+    fun keywords(ctx: Context): Keywords = Keywords(
+        words(ctx, SCHOOL_WORDS, TaskLogic.DEFAULT_SCHOOL_WORDS),
+        words(ctx, WORK_WORDS, TaskLogic.DEFAULT_WORK_WORDS)
+    )
+
+    private fun words(ctx: Context, name: String, default: List<String>): List<String> {
+        val raw = p(ctx).getString(name, null) ?: return default
         return try {
-            strings(JSONArray(raw)).ifEmpty { TaskLogic.DEFAULT_SCHOOL_WORDS }
+            strings(JSONArray(raw)).ifEmpty { default }
         } catch (e: Exception) {
-            TaskLogic.DEFAULT_SCHOOL_WORDS
+            default
         }
     }
 
-    fun saveSchoolWords(ctx: Context, words: List<String>) {
-        if (words.isEmpty()) return
-        p(ctx).edit().putString(SCHOOL_WORDS, JSONArray(words).toString()).commit()
+    fun saveKeywords(ctx: Context, school: List<String>, work: List<String>) {
+        val e = p(ctx).edit()
+        if (school.isNotEmpty()) e.putString(SCHOOL_WORDS, JSONArray(school).toString())
+        if (work.isNotEmpty()) e.putString(WORK_WORDS, JSONArray(work).toString())
+        e.commit()
     }
 
     /** Zuletzt abgehakte Aufgaben (neueste am Ende) für „Rückgängig“. */

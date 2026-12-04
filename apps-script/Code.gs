@@ -1,7 +1,7 @@
 /**
  * To-Do-Widget – Backend
  * Liest und ändert das Google Doc „To-Do“ mit den Abschnitten
- * „Offen“, „Schule“, „Erledigt“ und „Schule erledigt“.
+ * „Offen“, „Schule“, „Arbeit“, „Erledigt“, „Schule erledigt“ und „Arbeit erledigt“.
  *
  * EINSTELLUNGEN stehen NICHT hier im Code, sondern in den Skripteigenschaften
  * (Zahnrad „Projekteinstellungen“ → ganz unten „Skripteigenschaften“):
@@ -11,6 +11,8 @@
  *   SCHULE_WOERTER  optional: eigene Stichwörter für „Schule“, durch Komma getrennt.
  *                   Ein Stichwort trifft jedes Wort, das damit beginnt („mathe“ → „Mathehausaufgaben“),
  *                   ein „-“ davor ist eine Ausnahme („-deutschland“). Ersetzt die Standardliste.
+ *   ARBEIT_WOERTER  optional: eigene Stichwörter für „Arbeit“, genauso aufgebaut
+ *                   (Standard: arbeit, -arbeitsblatt). „Arbeit“ hat Vorrang vor „Schule“.
  * Dadurch kann dieser Code bei Updates einfach komplett ersetzt werden.
  *
  * Aufrufe (App: POST, Test im Browser: GET), Parameter:
@@ -19,13 +21,13 @@
  *   key=…&action=complete&text=…
  *   key=…&action=uncomplete&text=…   (Rückgängig)
  *   key=…&action=edit&text=…&new=…
- * Optional: s=offen|schule  Abschnitt der Aufgabe (bei add ohne s: per Stichwort),
+ * Optional: s=offen|schule|arbeit  Abschnitt der Aufgabe (bei add ohne s: per Stichwort),
  *           n=… wählt bei gleichlautenden Aufgaben das n-te Vorkommen (0 = erstes),
  *           id=… eindeutige Kennung; dieselbe Aktion wird nur einmal ausgeführt.
  */
 
 // Version dieses Scripts – die App prüft sie (Api.REQUIRED_SCRIPT_VERSION).
-const SCRIPT_VERSION = 3;
+const SCRIPT_VERSION = 4;
 
 // Nur Platzhalter/Fallback – hier NICHTS eintragen, sondern Skripteigenschaften nutzen.
 const SECRET = 'HIER_EIGENEN_SCHLUESSEL_EINTRAGEN';
@@ -42,12 +44,23 @@ const DEFAULT_SCHOOL_WORDS = [
   'zeugnis', 'facharbeit', 'abitur', 'nachhilfe'
 ];
 
+// Standard-Stichwörter für „Arbeit“ (wie TaskLogic.DEFAULT_WORK_WORDS in der App).
+// „Klassenarbeit“ trifft nicht, weil das Wort nicht mit „arbeit“ beginnt.
+const DEFAULT_WORK_WORDS = ['arbeit', '-arbeitsblatt'];
+
 // Abschnitte im Doc (Überschriften, Groß-/Kleinschreibung egal)
 const OPEN = 'offen';
 const SCHOOL = 'schule';
 const DONE = 'erledigt';
 const SCHOOL_DONE = 'schule erledigt';
-const TITLES = { 'offen': 'Offen', 'schule': 'Schule', 'erledigt': 'Erledigt', 'schule erledigt': 'Schule erledigt' };
+const WORK = 'arbeit';
+const WORK_DONE = 'arbeit erledigt';
+const TITLES = {
+  'offen': 'Offen', 'schule': 'Schule', 'arbeit': 'Arbeit',
+  'erledigt': 'Erledigt', 'schule erledigt': 'Schule erledigt', 'arbeit erledigt': 'Arbeit erledigt'
+};
+const ACTIVE = [OPEN, SCHOOL, WORK];
+const DONE_SECTIONS = [DONE, SCHOOL_DONE, WORK_DONE];
 
 const DONE_PREFIX = 'erledigt_';        // Named Ranges: erledigt_<Zeitstempel>
 const CLEANUP_KEY = 'letztes_aufraeumen';
@@ -76,7 +89,7 @@ function handle_(e) {
     const action = p.action || 'list';
     const text = (p.text || '').trim();
     const n = parseInt(p.n, 10) || 0;
-    const words = schoolWords_();
+    const words = keywords_();
     const sec = validSection_(p.s);
 
     // Wiederholung derselben Aktion (z. B. Antwort ging unterwegs verloren)?
@@ -92,7 +105,7 @@ function handle_(e) {
       } else if (action === 'complete') {
         const item = findIn_(body, sec, text, n);
         if (item) {
-          // Erst in „Erledigt“ bzw. „Schule erledigt“ einfügen, dann entfernen
+          // Erst in den passenden Erledigt-Abschnitt einfügen, dann entfernen
           const li = addTo_(body, doneOf_(sec), text, item);
           markDone_(doc, li, Date.now());
           removeItem_(body, item);
@@ -126,7 +139,7 @@ function handle_(e) {
       if (opKey && action !== 'list') cache.put(opKey, '1', 21600); // 6 Stunden merken
     }
 
-    // Direkt im Doc unter „Offen“ eingetragene Schulaufgaben nach „Schule“ verschieben
+    // Direkt im Doc unter „Offen“ eingetragene Schul-/Arbeitsaufgaben einsortieren
     try { autoSort_(body, words, [text, (p['new'] || '').trim()]); } catch (err) { console.warn(err); }
 
     // Höchstens einmal am Tag alte erledigte Einträge löschen
@@ -136,7 +149,9 @@ function handle_(e) {
       ok: true,
       open: listSection_(body, OPEN),
       school: listSection_(body, SCHOOL),
-      schoolWords: words
+      work: listSection_(body, WORK),
+      schoolWords: words.school,
+      workWords: words.work
     });
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message || err) });
@@ -178,16 +193,24 @@ function itemsUnder_(body, name) {
   return items;
 }
 
-function validSection_(s) { return s === SCHOOL ? SCHOOL : OPEN; }
-function doneOf_(sec) { return sec === SCHOOL ? SCHOOL_DONE : DONE; }
-function isDone_(name) { return name === DONE || name === SCHOOL_DONE; }
+function validSection_(s) { return (s === SCHOOL || s === WORK) ? s : OPEN; }
+function doneOf_(sec) { return sec === SCHOOL ? SCHOOL_DONE : sec === WORK ? WORK_DONE : DONE; }
+function isDone_(name) { return DONE_SECTIONS.indexOf(name) >= 0; }
 
-/** Stichwörter für „Schule“: Skripteigenschaft SCHULE_WOERTER oder Standardliste. */
-function schoolWords_() {
-  const custom = config_('SCHULE_WOERTER', '');
-  const list = custom ? custom.split(',') : DEFAULT_SCHOOL_WORDS;
+/** Stichwortliste aus einer Skripteigenschaft (durch Komma getrennt) oder Standardliste. */
+function wordList_(property, defaults) {
+  const custom = config_(property, '');
+  const list = custom ? custom.split(',') : defaults;
   return list.map(function (w) { return w.trim().toLowerCase(); })
     .filter(function (w) { return w.length > 0; });
+}
+
+/** Stichwörter für „Schule“ und „Arbeit“. */
+function keywords_() {
+  return {
+    school: wordList_('SCHULE_WOERTER', DEFAULT_SCHOOL_WORDS),
+    work: wordList_('ARBEIT_WOERTER', DEFAULT_WORK_WORDS)
+  };
 }
 
 /** Kurze Kennung eines Aufgabentexts (spart Platz in den Skripteigenschaften). */
@@ -199,7 +222,7 @@ function hash_(text) {
 
 /**
  * Sortiert Aufgaben, die direkt im Doc unter „Offen“ neu eingetragen wurden, per
- * Stichwort nach „Schule“. Bereits bekannte Aufgaben (auch von Hand verschobene)
+ * Stichwort nach „Schule“ bzw. „Arbeit“. Bereits bekannte Aufgaben (auch von Hand verschobene)
  * bleiben, wo sie sind. [touched] = Texte, über die die App in diesem Aufruf
  * selbst entschieden hat. Beim allerersten Lauf wird nur der Stand gemerkt.
  */
@@ -214,35 +237,48 @@ function autoSort_(body, words, touched) {
     itemsUnder_(body, OPEN)
       .filter(function (x) {
         const t = x.el.getText().trim();
-        return t && !known[hash_(t)] && classify_(t, words) === SCHOOL;
+        return t && !known[hash_(t)];
       })
       .map(function (x) { return x.el; })
-      .forEach(function (el) {
-        addTo_(body, SCHOOL, el.getText().trim(), el);
-        removeItem_(body, el);
-      });
+      .forEach(function (el) { sortItem_(body, el, words); });
   }
 
   // Aktuellen Stand merken
   const now = {};
-  listSection_(body, OPEN).concat(listSection_(body, SCHOOL))
-    .forEach(function (t) { now[hash_(t)] = true; });
+  ACTIVE.forEach(function (name) {
+    listSection_(body, name).forEach(function (t) { now[hash_(t)] = true; });
+  });
   props.setProperty(KNOWN_KEY, Object.keys(now).join(','));
 }
 
-/** „schule“, wenn ein Wort der Aufgabe mit einem Stichwort beginnt (und keine Ausnahme ist). */
+/** Verschiebt einen Eintrag aus „Offen“ in seinen Stichwort-Abschnitt (falls einer passt). */
+function sortItem_(body, el, words) {
+  const t = el.getText().trim();
+  const target = t ? classify_(t, words) : OPEN;
+  if (target === OPEN) return;
+  addTo_(body, target, t, el);
+  removeItem_(body, el);
+}
+
+/** „arbeit“ bzw. „schule“, wenn ein Stichwort passt (Arbeit hat Vorrang), sonst „offen“. */
 function classify_(text, words) {
+  if (matches_(text, words.work)) return WORK;
+  if (matches_(text, words.school)) return SCHOOL;
+  return OPEN;
+}
+
+/** Beginnt ein Wort der Aufgabe mit einem Stichwort (und ist keine Ausnahme)? */
+function matches_(text, words) {
   const include = words.filter(function (w) { return w.charAt(0) !== '-'; });
   const exclude = words.filter(function (w) { return w.charAt(0) === '-'; })
     .map(function (w) { return w.substring(1); })
     .filter(function (w) { return w.length > 0; });
   const tokens = String(text).toLowerCase().split(/[^\p{L}\p{N}]+/u)
     .filter(function (t) { return t.length > 0; });
-  const hit = tokens.some(function (t) {
+  return tokens.some(function (t) {
     const excluded = exclude.some(function (x) { return t.indexOf(x) === 0; });
     return !excluded && include.some(function (w) { return t.indexOf(w) === 0; });
   });
-  return hit ? SCHOOL : OPEN;
 }
 
 function listSection_(body, name) {
@@ -274,9 +310,10 @@ function addTo_(body, name, text, template) {
   if (h < 0) h = createHeading_(body, name);
   const items = itemsUnder_(body, name);
   // Vorlage für Formatierung: übergebenes Item, sonst ein bestehendes aus einem Abschnitt
-  const tpl = template ||
-    (itemsUnder_(body, OPEN)[0] || itemsUnder_(body, SCHOOL)[0] ||
-     itemsUnder_(body, DONE)[0] || itemsUnder_(body, SCHOOL_DONE)[0] || {}).el || null;
+  let tpl = template || null;
+  ACTIVE.concat(DONE_SECTIONS).forEach(function (sec) {
+    if (!tpl) tpl = (itemsUnder_(body, sec)[0] || {}).el || null;
+  });
   const pos = items.length ? items[items.length - 1].index + 1 : h + 1;
 
   let li;
@@ -291,18 +328,27 @@ function addTo_(body, name, text, template) {
   return li;
 }
 
+/** Index hinter dem letzten Eintrag eines Abschnitts (-1, wenn es ihn nicht gibt). */
+function afterSection_(body, name) {
+  const h = headingIndex_(body, name);
+  if (h < 0) return -1;
+  const items = itemsUnder_(body, name);
+  return items.length ? items[items.length - 1].index + 1 : h + 1;
+}
+
 /**
- * Legt eine fehlende Überschrift an: „Schule“ direkt hinter dem Abschnitt „Offen“,
- * alle anderen am Ende. Gibt den Index der neuen Überschrift zurück.
+ * Legt eine fehlende Überschrift an: „Schule“ hinter „Offen“, „Arbeit“ hinter
+ * „Schule“ (bzw. „Offen“), alle anderen am Ende. Gibt den Index der neuen Überschrift zurück.
  */
 function createHeading_(body, name) {
   const ref = headingIndex_(body, OPEN);
   const level = ref >= 0 ? body.getChild(ref).asParagraph().getHeading()
                          : DocumentApp.ParagraphHeading.HEADING2;
   let pos = body.getNumChildren();
-  if (name === SCHOOL && ref >= 0) {
-    const open = itemsUnder_(body, OPEN);
-    pos = open.length ? open[open.length - 1].index + 1 : ref + 1;
+  if (name === SCHOOL || name === WORK) {
+    const after = name === WORK ? afterSection_(body, SCHOOL) : -1;
+    const anchor = after >= 0 ? after : afterSection_(body, OPEN);
+    if (anchor >= 0) pos = anchor;
   }
   if (pos >= body.getNumChildren()) {
     body.appendParagraph(TITLES[name]).setHeading(level);
@@ -332,7 +378,7 @@ function cleanupIfDue_(doc) {
 }
 
 /**
- * Löscht Einträge unter „Erledigt“ und „Schule erledigt“, die älter als ERLEDIGT_TAGE (Standard 30) sind.
+ * Löscht Einträge unter „Erledigt“, „Schule erledigt“ und „Arbeit erledigt“, die älter als ERLEDIGT_TAGE (Standard 30) sind.
  * Läuft automatisch höchstens einmal täglich; kann auch von Hand ausgeführt werden.
  * Einträge ohne Datum (z. B. von vor diesem Update) bekommen beim ersten Lauf das
  * heutige Datum und werden entsprechend später gelöscht.
@@ -346,7 +392,7 @@ function erledigteAufraeumen(openDoc) {
   const now = Date.now();
   const maxAge = (isNaN(days) ? 30 : days) * 24 * 60 * 60 * 1000;
 
-  const doneItems = itemsUnder_(body, DONE).concat(itemsUnder_(body, SCHOOL_DONE));
+  const doneItems = [].concat.apply([], DONE_SECTIONS.map(function (n) { return itemsUnder_(body, n); }));
   const doneIdx = {};
   doneItems.forEach(function (x) { doneIdx[x.index] = x.el; });
 
@@ -381,17 +427,17 @@ function erledigteAufraeumen(openDoc) {
 
 /**
  * Einmalig von Hand ausführen (im Editor oben auswählen → „Ausführen“):
- * streicht alle Einträge unter „Erledigt“/„Schule erledigt“ durch und entfernt
- * das Durchstreichen bei allen Einträgen unter „Offen“/„Schule“.
+ * streicht alle Einträge in den Erledigt-Abschnitten durch und entfernt
+ * das Durchstreichen bei allen Einträgen unter „Offen“/„Schule“/„Arbeit“.
  */
 function erledigteDurchstreichen() {
   const body = DocumentApp.openById(config_('DOC_ID', DOC_ID)).getBody();
-  [DONE, SCHOOL_DONE].forEach(function (name) {
+  DONE_SECTIONS.forEach(function (name) {
     itemsUnder_(body, name).forEach(function (x) {
       if (x.el.getText().length) x.el.editAsText().setStrikethrough(true);
     });
   });
-  [OPEN, SCHOOL].forEach(function (name) {
+  ACTIVE.forEach(function (name) {
     itemsUnder_(body, name).forEach(function (x) {
       if (x.el.getText().length) x.el.editAsText().setStrikethrough(false);
     });
@@ -400,17 +446,13 @@ function erledigteDurchstreichen() {
 
 /**
  * Einmalig von Hand ausführen (im Editor oben auswählen → „Ausführen“):
- * verschiebt offene Aufgaben mit Schul-Stichwort von „Offen“ nach „Schule“.
- * Legt die Überschrift „Schule“ an, falls sie fehlt.
+ * verschiebt offene Aufgaben mit Schul- bzw. Arbeits-Stichwort von „Offen“ nach
+ * „Schule“ bzw. „Arbeit“. Legt fehlende Überschriften an.
  */
 function schuleEinsortieren() {
   const body = DocumentApp.openById(config_('DOC_ID', DOC_ID)).getBody();
-  const words = schoolWords_();
+  const words = keywords_();
   itemsUnder_(body, OPEN)
-    .filter(function (x) { return x.el.getText().trim() && classify_(x.el.getText(), words) === SCHOOL; })
     .map(function (x) { return x.el; })
-    .forEach(function (el) {
-      addTo_(body, SCHOOL, el.getText().trim(), el);
-      removeItem_(body, el);
-    });
+    .forEach(function (el) { sortItem_(body, el, words); });
 }

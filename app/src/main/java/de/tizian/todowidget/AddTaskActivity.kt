@@ -76,11 +76,11 @@ class AddTaskActivity : Activity() {
             }
 
             // Sofort lokal übernehmen; gesendet wird im Hintergrund (auch offline)
-            // Abschnitt: beim Hinzufügen per Stichwort („Schule“ oder „Offen“)
+            // Abschnitt: beim Hinzufügen per Stichwort („Schule“, „Arbeit“ oder „Offen“)
             val op = if (editing) {
                 Prefs.Op("edit", original, index, text, section = section)
             } else {
-                Prefs.Op("add", text, section = TaskLogic.classify(text, Prefs.schoolWords(this)))
+                Prefs.Op("add", text, section = TaskLogic.classify(text, Prefs.keywords(this)))
             }
             Sync.enqueue(this, op)
             TodoWidgetProvider.updateAll(this)

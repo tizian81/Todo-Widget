@@ -24,8 +24,12 @@ class TodoWidgetService : RemoteViewsService() {
         override fun getViewAt(position: Int): RemoteViews {
             val row = rows.getOrNull(position)
             if (row !is TaskLogic.Row.Task) {
-                // Zwischenüberschrift „Schule“ (nicht antippbar)
-                return RemoteViews(ctx.packageName, R.layout.widget_header)
+                // Zwischenüberschrift „Schule“ bzw. „Arbeit“ (nicht antippbar)
+                val header = RemoteViews(ctx.packageName, R.layout.widget_header)
+                val title = if ((row as? TaskLogic.Row.Header)?.section == TaskLogic.WORK)
+                    R.string.work_header else R.string.school_header
+                header.setTextViewText(R.id.header_text, ctx.getString(title))
+                return header
             }
             val views = RemoteViews(ctx.packageName, R.layout.widget_item)
             views.setTextViewText(R.id.text, row.text)

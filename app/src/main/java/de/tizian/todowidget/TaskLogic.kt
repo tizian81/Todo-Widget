@@ -2,14 +2,31 @@ package de.tizian.todowidget
 
 import java.util.Locale
 
-/** Offene Aufgaben, getrennt nach Abschnitt „Offen“ und „Schule“. */
-data class TaskLists(val open: List<String> = emptyList(), val school: List<String> = emptyList()) {
-    fun section(s: String): List<String> = if (s == TaskLogic.SCHOOL) school else open
-    fun with(s: String, list: List<String>): TaskLists =
-        if (s == TaskLogic.SCHOOL) copy(school = list) else copy(open = list)
-    val all: List<String> get() = open + school
-    val size: Int get() = open.size + school.size
+/** Offene Aufgaben, getrennt nach Abschnitt „Offen“, „Schule“ und „Arbeit“. */
+data class TaskLists(
+    val open: List<String> = emptyList(),
+    val school: List<String> = emptyList(),
+    val work: List<String> = emptyList()
+) {
+    fun section(s: String): List<String> = when (s) {
+        TaskLogic.SCHOOL -> school
+        TaskLogic.WORK -> work
+        else -> open
+    }
+    fun with(s: String, list: List<String>): TaskLists = when (s) {
+        TaskLogic.SCHOOL -> copy(school = list)
+        TaskLogic.WORK -> copy(work = list)
+        else -> copy(open = list)
+    }
+    val all: List<String> get() = open + school + work
+    val size: Int get() = open.size + school.size + work.size
 }
+
+/** Stichwörter für „Schule“ und „Arbeit“ (vom Script übernommen, sonst Standard). */
+data class Keywords(
+    val school: List<String> = TaskLogic.DEFAULT_SCHOOL_WORDS,
+    val work: List<String> = TaskLogic.DEFAULT_WORK_WORDS
+)
 
 /**
  * Reine Listenlogik ohne Android-Abhängigkeiten (dadurch per Unit-Test prüfbar).
@@ -18,6 +35,7 @@ data class TaskLists(val open: List<String> = emptyList(), val school: List<Stri
 object TaskLogic {
     const val OPEN = "offen"
     const val SCHOOL = "schule"
+    const val WORK = "arbeit"
 
     /**
      * Standard-Stichwörter für Schulaufgaben (wie DEFAULT_SCHOOL_WORDS in Code.gs).
@@ -34,20 +52,33 @@ object TaskLogic {
         "zeugnis", "facharbeit", "abitur", "nachhilfe"
     )
 
-    fun validSection(s: String?): String = if (s == SCHOOL) SCHOOL else OPEN
+    /** Standard-Stichwörter für „Arbeit“ (wie DEFAULT_WORK_WORDS in Code.gs). */
+    val DEFAULT_WORK_WORDS = listOf("arbeit", "-arbeitsblatt")
 
-    /** Gehört die Aufgabe zu „Schule“? */
-    fun classify(text: String, words: List<String> = DEFAULT_SCHOOL_WORDS): String {
+    fun validSection(s: String?): String = when (s) {
+        SCHOOL -> SCHOOL
+        WORK -> WORK
+        else -> OPEN
+    }
+
+    /** Abschnitt per Stichwort: „Arbeit“ hat Vorrang vor „Schule“, sonst „Offen“. */
+    fun classify(text: String, words: Keywords = Keywords()): String = when {
+        matches(text, words.work) -> WORK
+        matches(text, words.school) -> SCHOOL
+        else -> OPEN
+    }
+
+    /** Beginnt ein Wort der Aufgabe mit einem Stichwort (und ist keine Ausnahme)? */
+    fun matches(text: String, words: List<String>): Boolean {
         val clean = words.map { it.trim().lowercase(Locale.GERMAN) }.filter { it.isNotEmpty() }
         val include = clean.filter { !it.startsWith("-") }
         val exclude = clean.filter { it.startsWith("-") }.map { it.substring(1) }.filter { it.isNotEmpty() }
         val tokens = text.lowercase(Locale.GERMAN).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
-        val hit = tokens.any { w -> exclude.none { w.startsWith(it) } && include.any { w.startsWith(it) } }
-        return if (hit) SCHOOL else OPEN
+        return tokens.any { w -> exclude.none { w.startsWith(it) } && include.any { w.startsWith(it) } }
     }
 
     /** Wendet eine Aktion lokal an. */
-    fun apply(lists: TaskLists, op: Prefs.Op, words: List<String> = DEFAULT_SCHOOL_WORDS): TaskLists {
+    fun apply(lists: TaskLists, op: Prefs.Op, words: Keywords = Keywords()): TaskLists {
         val s = validSection(op.section)
         val list = lists.section(s)
         return when (op.action) {
@@ -97,17 +128,17 @@ object TaskLogic {
 
     /** Eine Zeile im Widget: Zwischenüberschrift oder Aufgabe. */
     sealed class Row {
-        object SchoolHeader : Row()
+        data class Header(val section: String) : Row()
         data class Task(val text: String, val section: String, val n: Int) : Row()
     }
 
-    /** Zeilen fürs Widget: erst „Offen“, dann Überschrift „Schule“ mit den Schulaufgaben. */
+    /** Zeilen fürs Widget: erst „Offen“, dann je Überschrift „Schule“ und „Arbeit“ mit ihren Aufgaben. */
     fun rows(lists: TaskLists): List<Row> {
         val rows = mutableListOf<Row>()
-        lists.open.forEachIndexed { i, t -> rows += Row.Task(t, OPEN, occurrence(lists.open, i)) }
-        if (lists.school.isNotEmpty()) {
-            rows += Row.SchoolHeader
-            lists.school.forEachIndexed { i, t -> rows += Row.Task(t, SCHOOL, occurrence(lists.school, i)) }
+        for (s in listOf(OPEN, SCHOOL, WORK)) {
+            val list = lists.section(s)
+            if (s != OPEN && list.isNotEmpty()) rows += Row.Header(s)
+            list.forEachIndexed { i, t -> rows += Row.Task(t, s, occurrence(list, i)) }
         }
         return rows
     }

@@ -118,7 +118,7 @@ test('falscher Schlüssel', () => {
   const t = setup(['# Offen', '- A', '# Erledigt']);
   const r = t.call({ key: 'falsch', action: 'list' });
   assert.strictEqual(r.error, 'unauthorized');
-  assert.strictEqual(r.version, 3);
+  assert.strictEqual(r.version, 4);
 });
 
 test('Platzhalter-Schlüssel wird abgelehnt', () => {
@@ -130,7 +130,7 @@ test('list liefert offene Aufgaben und Version', () => {
   const t = setup(['# Offen', '- A', '- B', '# Erledigt', '- C']);
   const r = t.call({ action: 'list' });
   assert.deepStrictEqual(r.open, ['A', 'B']);
-  assert.strictEqual(r.version, 3);
+  assert.strictEqual(r.version, 4);
   assert.strictEqual(r.ok, true);
 });
 
@@ -361,6 +361,73 @@ test('App-Entscheidung „offen“ wird nicht vom Einsortieren überstimmt', () 
   const r = t.call({ action: 'add', text: 'Mathe', s: 'offen' });
   assert.deepStrictEqual(r.open, ['Mathe']);
   assert.deepStrictEqual(t.call({ action: 'list' }).open, ['Mathe']);
+});
+
+// ---------- Arbeit ----------
+
+test('list liefert Arbeit getrennt und die Stichwörter', () => {
+  const t = setup(['# Offen', '- A', '# Arbeit', '- Bericht', '# Erledigt']);
+  const r = t.call({ action: 'list' });
+  assert.deepStrictEqual(r.open, ['A']);
+  assert.deepStrictEqual(r.work, ['Bericht']);
+  assert.deepStrictEqual(r.workWords, ['arbeit', '-arbeitsblatt']);
+});
+
+test('Stichwort „arbeit“ → Arbeit, Klassenarbeit/Arbeitsblatt bleiben Schule', () => {
+  const t = setup(['# Offen', '# Schule', '# Erledigt']);
+  ['Arbeit: Bericht schreiben', 'Arbeitszeiten eintragen', 'Mathe für Arbeit']
+    .forEach(x => assert.strictEqual(t.call({ action: 'add', text: x }).work.slice(-1)[0], x));
+  ['Klassenarbeit Mathe', 'Arbeitsblatt Deutsch']
+    .forEach(x => assert.strictEqual(t.call({ action: 'add', text: x }).school.slice(-1)[0], x));
+  assert.deepStrictEqual(t.section('arbeit'), ['Arbeit: Bericht schreiben', 'Arbeitszeiten eintragen', 'Mathe für Arbeit']);
+});
+
+test('„Arbeit“ wird hinter „Schule“ angelegt', () => {
+  const t = setup(['# Offen', '- A', '# Schule', '- Mathe', '# Erledigt']);
+  t.call({ action: 'add', text: 'Arbeit erledigen' });
+  const headings = t.doc.body.children.filter(c => c.type === 'PARAGRAPH').map(c => c.text);
+  assert.deepStrictEqual(headings, ['Offen', 'Schule', 'Arbeit', 'Erledigt']);
+});
+
+test('complete/uncomplete einer Arbeitsaufgabe nutzt „Arbeit erledigt“', () => {
+  const t = setup(['# Offen', '# Arbeit', '- Bericht', '# Erledigt']);
+  assert.deepStrictEqual(t.call({ action: 'complete', text: 'Bericht', s: 'arbeit' }).work, []);
+  assert.deepStrictEqual(t.section('arbeit erledigt'), ['Bericht ~']);
+  assert.deepStrictEqual(t.section('erledigt'), []);
+  assert.deepStrictEqual(t.call({ action: 'uncomplete', text: 'Bericht', s: 'arbeit' }).work, ['Bericht']);
+});
+
+test('edit verschiebt nach Arbeit', () => {
+  const t = setup(['# Offen', '- Bericht', '# Erledigt']);
+  const r = t.call({ action: 'edit', text: 'Bericht', new: 'Arbeit: Bericht', s: 'offen' });
+  assert.deepStrictEqual(r.open, []);
+  assert.deepStrictEqual(r.work, ['Arbeit: Bericht']);
+});
+
+test('ARBEIT_WOERTER ersetzt die Standardliste', () => {
+  const t = setup(['# Offen', '# Erledigt'], { ARBEIT_WOERTER: 'kunde, büro' });
+  assert.deepStrictEqual(t.call({ action: 'add', text: 'Kunde anrufen' }).work, ['Kunde anrufen']);
+  assert.deepStrictEqual(t.call({ action: 'add', text: 'Arbeit' }).open, ['Arbeit']);
+});
+
+test('im Doc eingetragene Arbeitsaufgabe wandert nach „Arbeit“, schuleEinsortieren auch', () => {
+  const t = setup(['# Offen', '- Milch', '# Erledigt']);
+  t.call({ action: 'list' });
+  t.doc.body.insertListItem(2, 'Arbeit vorbereiten');
+  assert.deepStrictEqual(t.call({ action: 'list' }).work, ['Arbeit vorbereiten']);
+  const u = setup(['# Offen', '- Arbeit planen', '- Mathe', '- Milch', '# Erledigt']);
+  u.ctx.schuleEinsortieren();
+  assert.deepStrictEqual(u.section('offen'), ['Milch']);
+  assert.deepStrictEqual(u.section('schule'), ['Mathe']);
+  assert.deepStrictEqual(u.section('arbeit'), ['Arbeit planen']);
+});
+
+test('Aufräumen berücksichtigt auch „Arbeit erledigt“', () => {
+  const t = setup(['# Offen', '# Arbeit', '- X', '# Erledigt']);
+  t.call({ action: 'complete', text: 'X', s: 'arbeit' });
+  t.doc.ranges[0].name = 'erledigt_' + (Date.now() - 40 * 864e5);
+  t.ctx.erledigteAufraeumen();
+  assert.deepStrictEqual(t.section('arbeit erledigt'), []);
 });
 
 test('GET funktioniert weiterhin (Browser-Test)', () => {

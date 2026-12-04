@@ -19,7 +19,7 @@ object Sync {
     /** Neue Aktion merken, lokal anwenden und Nachholen einplanen. */
     fun enqueue(ctx: Context, op: Prefs.Op) {
         Prefs.addPending(ctx, op)
-        Prefs.setTasksLocal(ctx, TaskLogic.apply(Prefs.tasks(ctx), op, Prefs.schoolWords(ctx)))
+        Prefs.setTasksLocal(ctx, TaskLogic.apply(Prefs.tasks(ctx), op, Prefs.keywords(ctx)))
         schedule(ctx)
     }
 
@@ -55,7 +55,7 @@ object Sync {
 
         val list = latest ?: Api.list(ctx)
         // Was inzwischen neu hinzukam, lokal oben drauf anwenden
-        val words = Prefs.schoolWords(ctx)
+        val words = Prefs.keywords(ctx)
         val shown = Prefs.pending(ctx).fold(list) { acc, op -> TaskLogic.apply(acc, op, words) }
         Prefs.saveTasks(ctx, shown)
         dropped?.let { throw it }

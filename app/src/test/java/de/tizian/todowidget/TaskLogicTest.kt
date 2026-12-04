@@ -10,6 +10,7 @@ class TaskLogicTest {
 
     private val S = TaskLogic.SCHOOL
     private val O = TaskLogic.OPEN
+    private val W = TaskLogic.WORK
 
     private fun op(action: String, text: String, n: Int = 0, newText: String = "", section: String = O) =
         Prefs.Op(action, text, n, newText, section = section)
@@ -113,15 +114,51 @@ class TaskLogicTest {
     }
 
     @Test fun classifyWithCustomWords() {
-        assertEquals(S, TaskLogic.classify("Bio lernen", listOf("bio")))
-        assertEquals(O, TaskLogic.classify("Bioladen", listOf("bio", "-bioladen")))
-        assertEquals(O, TaskLogic.classify("Mathe", listOf("bio")))
+        val kw = { s: List<String> -> Keywords(school = s, work = emptyList()) }
+        assertEquals(S, TaskLogic.classify("Bio lernen", kw(listOf("bio"))))
+        assertEquals(O, TaskLogic.classify("Bioladen", kw(listOf("bio", "-bioladen"))))
+        assertEquals(O, TaskLogic.classify("Mathe", kw(listOf("bio"))))
     }
 
     @Test fun validSectionDefaultsToOpen() {
         assertEquals(O, TaskLogic.validSection(null))
         assertEquals(O, TaskLogic.validSection("quatsch"))
         assertEquals(S, TaskLogic.validSection("schule"))
+        assertEquals(W, TaskLogic.validSection("arbeit"))
+    }
+
+    // ---------- Arbeit ----------
+
+    @Test fun classifyWork() {
+        listOf("Arbeit: Bericht", "Arbeitszeiten eintragen", "Mathe für Arbeit").forEach {
+            assertEquals(it, W, TaskLogic.classify(it))
+        }
+        listOf("Klassenarbeit Mathe", "Arbeitsblatt Deutsch").forEach {
+            assertEquals(it, S, TaskLogic.classify(it))
+        }
+    }
+
+    @Test fun addCompleteAndEditWork() {
+        val l = apply(open("A"), op("add", "Bericht", section = W))
+        assertEquals(TaskLists(listOf("A"), emptyList(), listOf("Bericht")), l)
+        assertEquals(open("A"), apply(l, op("complete", "Bericht", section = W)))
+        assertEquals(
+            TaskLists(emptyList(), emptyList(), listOf("Arbeit: Bericht")),
+            apply(open("Bericht"), op("edit", "Bericht", 0, "Arbeit: Bericht"))
+        )
+    }
+
+    @Test fun rowsPutWorkUnderOwnHeaderAfterSchool() {
+        assertEquals(
+            listOf(
+                TaskLogic.Row.Task("A", O, 0),
+                TaskLogic.Row.Header(S),
+                TaskLogic.Row.Task("Mathe", S, 0),
+                TaskLogic.Row.Header(W),
+                TaskLogic.Row.Task("Bericht", W, 0)
+            ),
+            TaskLogic.rows(TaskLists(listOf("A"), listOf("Mathe"), listOf("Bericht")))
+        )
     }
 
     // ---------- Widget-Zeilen ----------
@@ -139,7 +176,7 @@ class TaskLogicTest {
             listOf(
                 TaskLogic.Row.Task("A", O, 0),
                 TaskLogic.Row.Task("A", O, 1),
-                TaskLogic.Row.SchoolHeader,
+                TaskLogic.Row.Header(S),
                 TaskLogic.Row.Task("Mathe", S, 0)
             ),
             rows
